@@ -1,7 +1,5 @@
 /* ============================================================
-   SMA Link Actions — TEST Version (pick-ticket/tracking fix)
-   Hosted at: https://wildref.us/tools/smalinkp.js
-   Bookmarklet: javascript:(function(){var s=document.createElement('script');s.src='https://wildref.us/tools/smalinkp.js?_='+Date.now();document.head.appendChild(s);})();
+   SMA Link Actions
    ============================================================ */
 
 window.smalinkActions = function () {
@@ -20,6 +18,32 @@ window.smalinkActions = function () {
             }
         })();
 
+        /* ── Keep our popups readable on dark-mode sites ──
+           Popups are white, so give them dark text and light form
+           controls instead of inheriting the site's light text.
+           Colors set inline in this script still win. */
+        (function () {
+            if (document.getElementById("__sma_light_css__")) return;
+            var R = "html body .__sma_ui.__sma_ui.__sma_ui";
+            var st = document.createElement("style");
+            st.id = "__sma_light_css__";
+            st.textContent =
+                R + "{color:#222;color-scheme:light}" +
+                R + " :where(div,span,p,label,b,strong,i,em,small,u,li,ul,ol,table,thead,tbody,tr,td,th," +
+                    "h1,h2,h3,h4,h5,h6,pre,code,button,summary,details){color:inherit}" +
+                R + " :where(input,select,textarea,option){color:#222;background-color:#fff}" +
+                R + " ::placeholder{color:#888}";
+            document.head.appendChild(st);
+            function tag(n) {
+                if (n.nodeType === 1 && n.style &&
+                    (n.style.position === "fixed" || n.style.position === "absolute")) {
+                    n.classList.add("__sma_ui");
+                }
+            }
+            new MutationObserver(function (muts) {
+                muts.forEach(function (m) { Array.prototype.forEach.call(m.addedNodes, tag); });
+            }).observe(document.body, { childList: true });
+        })();
         /* ============================================================
            CONFIG  —  edit this block only
         ============================================================ */
@@ -1959,11 +1983,11 @@ window.smalinkActions = function () {
         ============================================================ */
 
         /* Actions always visible (search tools work anywhere) */
-        var globalActions = [
+        var searchActions = [
             {
                 label: "🔍  PN Search",
-                fn: function () {
-                    var q = (window.getSelection ? window.getSelection().toString() : "").trim();
+                fn: function (typed) {
+                    var q = (typed || (window.getSelection ? window.getSelection().toString() : "")).trim();
                     if (!q) q = prompt("Part Number", "");
                     if (!q) return;
                     location = "https://www.smalink.com/c?search=" + encodeURIComponent(q);
@@ -1975,8 +1999,8 @@ window.smalinkActions = function () {
             },
             {
                 label: "👤  Customer Search",
-                fn: function () {
-                    var q = prompt("Customer", "");
+                fn: function (typed) {
+                    var q = typed || prompt("Customer", "");
                     if (q) location =
                         "https://wc.smalink.net/common/customers/shiptolisting.aspx?searchstring=" +
                         encodeURIComponent(q);
@@ -1984,8 +2008,8 @@ window.smalinkActions = function () {
             },
             {
                 label: "📦  Order #",
-                fn: function () {
-                    var q = prompt("Order Number", "");
+                fn: function (typed) {
+                    var q = typed || prompt("Order Number", "");
                     if (q) location =
                         "https://wc.smalink.net/common/OrderDetails.aspx?OrderId=" +
                         encodeURIComponent(q);
@@ -1993,14 +2017,16 @@ window.smalinkActions = function () {
             },
             {
                 label: "🧾  Invoice #",
-                fn: function () {
-                    var q = prompt("Invoice Number", "");
+                fn: function (typed) {
+                    var q = typed || prompt("Invoice Number", "");
                     if (q) location =
                         "https://wc.smalink.net/common/invoicedetails.aspx?invoiceid=" +
                         encodeURIComponent(q);
                 }
             }
         ];
+        /* one box + 4 buttons (2026-11-26): the same 4 searches, less room and fewer steps */
+        var globalActions = [{ search: searchActions }];
 
         /* Actions that only show on specific pages */
         var pageActions = [];
@@ -3144,7 +3170,7 @@ window.smalinkActions = function () {
             var s = document.createElement("script");
             s.src = url + "?" + Date.now();
             s.onload = function () { if (onload) onload(); };
-            s.onerror = function () { alert("Could not load script:\n" + url); };
+            s.onerror = function () { alert("Could not load this tool. Check your connection and try again."); };
             document.body.appendChild(s);
         }
 
@@ -3172,7 +3198,7 @@ window.smalinkActions = function () {
                     }
                     loadScript("https://wildref.us/tools/newsletter.js", function () {
                         if (window.newsletterBuilder) window.newsletterBuilder();
-                        else alert("newsletter.js loaded but newsletterBuilder() not found.");
+                        else alert("The newsletter tool loaded but could not start.");
                     });
                 }},
                 { label: "📋  Add Products to Newsletter Queue", fn: function () {
@@ -3190,6 +3216,309 @@ window.smalinkActions = function () {
             );
         }
 
+        /* ── WC Order / SMA Scan (2026-11-23): load the live script from wildref, so their updates never need a change here ── */
+        function loadWildrefTool(file, name) {
+            var s = document.createElement("script");
+            s.src = "https://wildref.us/" + file + "?_=" + Date.now();
+            s.onerror = function () { alert(name + " could not load. Check the connection."); };
+            document.body.appendChild(s);
+        }
+        if (PAGE.isRemote) {
+            pageActions.push(
+                { label: "▌║▌  WC Order Scanner", fn: function () { loadWildrefTool("wcorder.js", "WC Order Scanner"); } }
+            );
+        }
+        if (/(^|\.)smalink\.com$/i.test(location.hostname)) {
+            pageActions.push(
+                { label: "▌║▌  SMAlink Scanner", fn: function () { loadWildrefTool("smascan.js", "SMAlink Scanner"); } }
+            );
+        }
+
+        /* ── Customer / Ship-To details: save to iPhone Contacts ── */
+        function saveContactsAction() {
+        /* ---------- pure helpers (testable) ---------- */
+        function esc(s){
+          return String(s==null?"":s).replace(/\\/g,"\\\\").replace(/\r?\n/g,"\\n").replace(/;/g,"\\;").replace(/,/g,"\\,");
+        }
+        function clean(s){return String(s==null?"":s).replace(/\s+/g," ").trim();}
+
+        function buildVcard(d){
+          var L=[];
+          L.push("BEGIN:VCARD");
+          L.push("VERSION:3.0");
+          L.push("N:;;;;");
+          L.push("FN:"+esc(d.company));
+          L.push("ORG:"+esc(d.org||d.company));
+          L.push("X-ABShowAs:COMPANY");
+          if(d.phone)L.push("TEL;TYPE=WORK,VOICE:"+esc(d.phone));
+          if(d.fax)L.push("TEL;TYPE=WORK,FAX:"+esc(d.fax));
+          if(d.email)L.push("EMAIL;TYPE=INTERNET,WORK:"+esc(d.email));
+          function adr(type,a){
+            if(!a||!(a.street||a.city||a.state||a.zip))return;
+            L.push("ADR;TYPE="+type+":;;"+esc(a.street)+";"+esc(a.city)+";"+esc(a.state)+";"+esc(a.zip)+";"+esc(a.country||"US"));
+          }
+          adr("WORK",d.phys);
+          var same=d.phys&&d.mail&&
+            clean(d.phys.street).toUpperCase()===clean(d.mail.street).toUpperCase()&&
+            clean(d.phys.city).toUpperCase()===clean(d.mail.city).toUpperCase()&&
+            clean(d.phys.zip).slice(0,5)===clean(d.mail.zip).slice(0,5);
+          if(!same)adr("POSTAL",d.mail);
+          var n=1;
+          if(d.pageUrl){
+            L.push("item"+n+".URL:"+d.pageUrl);
+            L.push("item"+n+".X-ABLabel:SMA Web Connect");
+            n++;
+          }
+          if(d.website){
+            L.push("item"+n+".URL:"+d.website);
+            L.push("item"+n+".X-ABLabel:Company Website");
+            n++;
+          }
+          var acct=d.shipId||d.custId;
+          if(acct)L.push("NOTE:"+esc("Account # "+acct));
+          L.push("END:VCARD");
+          return L.join("\r\n")+"\r\n";
+        }
+
+        /* Read "Label: value" rows from an address pane (used on Ship-To pages, where
+           field ids are not known). pairs = [{label:"city", value:"SHANNON"}, ...] */
+        function pickPair(pairs,re,avoidRe){
+          var i,p;
+          for(i=0;i<pairs.length;i++){p=pairs[i];if(re.test(p.label)&&/phys|ship/.test(p.label)&&p.value)return p.value;}
+          for(i=0;i<pairs.length;i++){p=pairs[i];if(re.test(p.label)&&!(avoidRe&&avoidRe.test(p.label))&&p.value)return p.value;}
+          for(i=0;i<pairs.length;i++){p=pairs[i];if(re.test(p.label)&&p.value)return p.value;}
+          return "";
+        }
+        function addrFromPairs(pairs){
+          var avoid=/mail|bill/;
+          return {
+            phys:{
+              street:clean(pickPair(pairs,/address\s*1|^address$|street/,avoid)+" "+pickPair(pairs,/address\s*2/,avoid)),
+              city:pickPair(pairs,/city/,avoid),state:pickPair(pairs,/state|province/,avoid),
+              zip:pickPair(pairs,/postal|zip/,avoid),country:pickPair(pairs,/country/,avoid)
+            },
+            phone:pickPair(pairs,/phone/,/fax|watts|cell/),
+            fax:pickPair(pairs,/fax/),
+            email:pickPair(pairs,/e-?mail/),
+            website:pickPair(pairs,/website|url|web address/)
+          };
+        }
+
+
+        try{
+        var old=document.getElementById("__contactvcf_menu__");
+        if(old){old.parentNode.removeChild(old);return;}
+
+        var isShip=/shiptodetails\.aspx/i.test(location.pathname)&&!!document.getElementById("ctl00_cp1_stp1_lblShipToName");
+        var isCust=/customerdetails\.aspx/i.test(location.pathname)&&!!document.getElementById("ctl00_cp1_cp1_lblCustomerName");
+        if(!isShip&&!isCust){
+          alert("Open a Customer Details or Ship-To Details page first.");
+          return;
+        }
+
+        var P="ctl00_cp1_";
+        function byId(id){return document.getElementById(P+id);}
+        function txt(id){var e=document.getElementById(id);return e?clean(e.textContent):"";}
+        function val(name){
+          var e=byId("lbl"+name)||byId("txt"+name);
+          if(!e)return "";
+          var v=(e.tagName==="INPUT"||e.tagName==="TEXTAREA")?e.value:e.textContent;
+          return clean(v);
+        }
+        /* label/value pairs inside the address tab pane */
+        function panePairs(){
+          var pane=document.getElementById("address"),out=[];
+          if(!pane)return out;
+          var rows=pane.querySelectorAll(".form-inline,.control-group,tr");
+          for(var i=0;i<rows.length;i++){
+            var r=rows[i],spans=[].slice.call(r.children).filter(function(c){return /^(SPAN|LABEL|TD|DIV)$/.test(c.tagName);});
+            if(spans.length<2){
+              var inner=r.querySelectorAll("span");
+              spans=[].slice.call(inner);
+            }
+            if(spans.length<2)continue;
+            var label=clean(spans[0].textContent).replace(/:$/,"").toLowerCase();
+            var last=spans[spans.length-1],inp=last.querySelector&&last.querySelector("input,textarea");
+            var value=clean(inp?inp.value:last.textContent);
+            if(label&&label.length<40)out.push({label:label,value:value});
+          }
+          return out;
+        }
+        function addrReady(){
+          if(isCust)return !!(byId("lblPhysAddress1")||byId("txtPhysAddress1")||byId("lblMailAddress1")||byId("txtMailAddress1"));
+          return panePairs().some(function(p){return /city|address|zip|postal/.test(p.label);});
+        }
+        function snapshot(){
+          if(isCust){
+            return ["Phys","Mail"].map(function(k){
+              return ["Address1","City","State","PostalCode"].map(function(f){return val(k+f);}).join("|");
+            }).join("||")+"||"+val("CentralPhoneNumber")+"|"+val("CompanyEmailAddress");
+          }
+          return JSON.stringify(panePairs());
+        }
+
+        /* ---------- overlay ---------- */
+        var ov=document.createElement("div");
+        ov.id="__contactvcf_menu__";
+        ov.style.cssText="position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;"+
+          "padding:12px;box-sizing:border-box;background:rgba(0,0,0,.48);font-family:-apple-system,Helvetica,Arial,sans-serif";
+        var panel=document.createElement("div");
+        panel.style.cssText="width:100%;max-width:420px;max-height:90vh;display:flex;flex-direction:column;background:#fff;"+
+          "border:2px solid #1b3a5c;border-radius:16px;overflow:hidden;box-shadow:0 10px 40px rgba(0,0,0,.35)";
+        var hdr=document.createElement("div");
+        hdr.style.cssText="background:#1b3a5c;color:#fff;padding:12px 14px;font-size:16px;font-weight:800";
+        hdr.textContent="\uD83D\uDCC7  Save to Contacts"+(isShip?" (Ship To)":"");
+        var body=document.createElement("div");
+        body.style.cssText="overflow-y:auto;padding:12px 14px;font-size:14px;color:#222;flex:1";
+        var foot=document.createElement("div");
+        foot.style.cssText="display:flex;gap:8px;padding:8px 10px;border-top:1px solid #e0e0e0;background:#fafafa";
+        function btn(t,bg){
+          var b=document.createElement("button");
+          b.textContent=t;
+          b.style.cssText="flex:1;min-height:44px;padding:10px 12px;font-size:14px;font-weight:700;border:none;border-radius:10px;"+
+            "background:"+bg+";color:#fff;cursor:pointer";
+          return b;
+        }
+        var bClose=btn("\u2715  Close","#c0392b");
+        var bAdd=btn("\uD83D\uDCE5  Add to Contacts","#1e8449");
+        bAdd.disabled=true;bAdd.style.opacity=".4";
+        foot.appendChild(bClose);foot.appendChild(bAdd);
+        panel.appendChild(hdr);panel.appendChild(body);panel.appendChild(foot);
+        ov.appendChild(panel);document.body.appendChild(ov);
+        bClose.addEventListener("click",function(){ov.parentNode.removeChild(ov);});
+        ov.addEventListener("click",function(e){if(e.target===ov)ov.parentNode.removeChild(ov);});
+
+        function status(msg){body.innerHTML="";var s=document.createElement("div");s.style.cssText="text-align:center;color:#888;padding:24px 0";s.textContent=msg;body.appendChild(s);}
+
+        /* ---------- load address tab if needed, then read ---------- */
+        status("Loading address details\u2026");
+        if(!addrReady()){
+          var a=document.querySelector('a[href="#address"]');
+          if(a)a.click();
+        }
+        var tries=0,last="",stable=0;
+        var timer=setInterval(function(){
+          tries++;
+          if(addrReady()){
+            var s=snapshot();
+            if(s===last)stable++;else{stable=0;last=s;}
+            if(stable>=2){clearInterval(timer);finish();return;}
+          }
+          if(tries>40){clearInterval(timer);finish();}
+        },300);
+
+        function collect(){
+          var u=new URL(location.href);u.hash="";
+          var data;
+          if(isCust){
+            var idm=/customerid=(\d+)/i.exec(location.search);
+            data={
+              company:txt("ctl00_cp1_cp1_lblCustomerName"),
+              custId:idm?idm[1]:"",
+              rep:txt("ctl00_cp1_lblCustomerSalesRep"),
+              phone:val("CentralPhoneNumber")||txt("ctl00_cp1_lblHdrPhone"),
+              fax:val("CentralFaxNumber"),
+              email:val("CompanyEmailAddress"),
+              website:val("CompanyUrl"),
+              phys:{street:clean(val("PhysAddress1")+" "+val("PhysAddress2")),city:val("PhysCity"),state:val("PhysState"),zip:val("PhysPostalCode"),country:val("PhysCountry")},
+              mail:{street:clean(val("MailAddress1")+" "+val("MailAddress2")),city:val("MailCity"),state:val("MailState"),zip:val("MailPostalCode"),country:val("MailCountry")}
+            };
+          }else{
+            var sm=/shiptoid=(\d+)/i.exec(location.search);
+            var par=txt("ctl00_cp1_lnkCustomerName").replace(/\s*\(Customer\)\s*$/i,"");
+            var pm=/^(\d+)\s*-\s*(.*)$/.exec(par);
+            var shipName=txt("ctl00_cp1_stp1_lblShipToName");
+            var ap=addrFromPairs(panePairs());
+            data={
+              company:shipName+" (Ship To)",
+              org:shipName,
+              shipId:sm?sm[1]:"",
+              parent:par,
+              custId:pm?pm[1]:"",
+              phone:ap.phone||txt("ctl00_cp1_lblHdrPhone"),
+              fax:ap.fax,email:ap.email,website:ap.website,
+              phys:ap.phys,mail:null
+            };
+          }
+          data.pageUrl=u.href;
+          if(/^https?:\/\/$/i.test(data.website))data.website="";
+          if(data.website&&!/^https?:\/\//i.test(data.website))data.website="http://"+data.website;
+          return data;
+        }
+
+        function finish(){
+          var data=collect();
+          body.innerHTML="";
+          function row(k,v){
+            if(!v)return;
+            var r=document.createElement("div");r.style.cssText="margin:0 0 8px";
+            var kk=document.createElement("div");kk.style.cssText="font-size:11px;font-weight:700;color:#7f97b3;text-transform:uppercase";kk.textContent=k;
+            var vv=document.createElement("div");vv.style.cssText="word-break:break-word;white-space:pre-line";vv.textContent=v;
+            r.appendChild(kk);r.appendChild(vv);body.appendChild(r);
+          }
+          function fmt(a){
+            if(!a)return "";
+            var csz=clean([a.city,a.state].filter(Boolean).join(", ")+" "+a.zip);
+            return [a.street,csz].filter(Boolean).join("\n");
+          }
+          row("Name",data.company);
+          row("Phone",data.phone);row("Fax",data.fax);row("Email",data.email);
+          var pa=fmt(data.phys),ma=fmt(data.mail);
+          row("Physical address",pa);
+          if(ma&&ma.replace(/\s+/g,"").toUpperCase()!==pa.replace(/\s+/g,"").toUpperCase())row("Mailing address",ma);
+          row("Website",data.website);
+          row("Found on",data.pageUrl);
+          if(isShip){row("Ship To #",data.shipId);row("Customer",data.parent);}
+          else row("SMA account",data.custId+(data.rep?"  \u2022  Rep: "+data.rep:""));
+          if(!pa&&!ma){
+            var w=document.createElement("div");w.style.cssText="color:#c0392b;font-weight:700;margin-top:6px";
+            w.textContent="Address block didn't load \u2014 open the address tab, then run this again.";
+            body.appendChild(w);
+          }
+
+          var vcf=buildVcard(data);
+          var fname=(data.company.replace(/[^A-Za-z0-9 _-]/g,"").replace(/\s+/g,"_")||"customer")+".vcf";
+          bAdd.disabled=false;bAdd.style.opacity="1";
+          function b64url(str){
+            return btoa(unescape(encodeURIComponent(str))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+          }
+          function shareFile(){
+            var blob=new Blob([vcf],{type:"text/vcard"});
+            var file=null;
+            try{file=new File([blob],fname,{type:"text/vcard"});}catch(e){}
+            function fallback(){
+              var url=URL.createObjectURL(blob);
+              var a=document.createElement("a");
+              a.href=url;a.download=fname;document.body.appendChild(a);a.click();
+              setTimeout(function(){document.body.removeChild(a);URL.revokeObjectURL(url);},2000);
+            }
+            if(file&&navigator.canShare&&navigator.canShare({files:[file]})){
+              navigator.share({files:[file]}).catch(function(e){if(!e||e.name!=="AbortError")fallback();});
+            }else{fallback();}
+          }
+          /* Main path: Pi serves the vCard so Safari shows the iPhone "Add Contact" card */
+          bAdd.addEventListener("click",function(){
+            location.href="https://wildref.us/vcard?f="+encodeURIComponent(fname)+"&d="+b64url(vcf);
+          });
+          var alt=document.createElement("div");
+          alt.style.cssText="margin-top:10px;text-align:center;font-size:12px;color:#1b3a5c;text-decoration:underline;cursor:pointer;padding:8px";
+          alt.textContent="Didn't open? Share as a file instead";
+          alt.addEventListener("click",shareFile);
+          body.appendChild(alt);
+        }
+        }catch(e){alert("Contact export error: "+e.message);}
+        }
+
+        (function () {
+            var cu = location.href.toLowerCase();
+            if (cu.indexOf("wc.smalink") === -1) return;
+            if (cu.indexOf("customerdetails.aspx") > -1 || cu.indexOf("shiptodetails.aspx") > -1) {
+                pageActions.push(
+                    { label: "📇  Save to Contacts", fn: saveContactsAction }
+                );
+            }
+        })();
+
 
         /* ============================================================
            QUICK LINKS  — navigate to key pages
@@ -3197,12 +3526,10 @@ window.smalinkActions = function () {
         var quickLinks = [];
 
         quickLinks = quickLinks.concat([
-            {
-                label: "🌐  Web Connect",
-                fn: function () {
-                    window.open("https://wc.smalink.net", "_blank");
-                }
-            },
+            { split: [
+                { label: "🌐  Web Connect", fn: function () { window.open("https://wc.smalink.net", "_blank"); } },
+                { label: "🛒  SMAlink.com", fn: function () { window.open("https://www.smalink.com", "_blank"); } }
+            ] },
             {
                 label: "📅  Daily Activity",
                 fn: function () {
@@ -3227,6 +3554,17 @@ window.smalinkActions = function () {
                     location.href = "https://wc.smalink.net/common/remoteorders/manageremoteorders.aspx";
                 }
             },
+            { label: "▌║▌  Order Scanner", sub: [
+                    {
+                        label: "▌║▌  Offline Order Scanner",
+                        fn: function () {
+                            // the key signs this phone in to the scanner for 30 days (scanner only)
+                            window.open("https://wildref.us/orders/scan", "_blank");
+                        }
+                    },
+                    { label: "▌║▌  SMAlink.com Cart Scanner", fn: function () { loadWildrefTool("smascan.js", "SMAlink Scanner"); } },
+                    { label: "▌║▌  Web Connect Order Scanner", fn: function () { loadWildrefTool("wcorder.js", "WC Order Scanner"); } }
+            ] },
             {
                 label: "📈  Whitecup Reporting",
                 fn: function () {
@@ -3308,33 +3646,47 @@ window.smalinkActions = function () {
                 }
             },
             {
+                label: "🏪  Competitors Dealer List",
+                fn: function () {
+                    alert("This link is not in the backup copy of SMA Actions. Try again when wildref.us is back.");
+                }
+            },
+            {
                 label: "💼  WP-CRM",
                 fn: function () {
                     window.open("https://crm.smalink.net/", "_blank");
                 }
             },
+            { label: "💰  Money Related", sub: [
+                    {
+                        label: "💵  401k Funds",
+                        fn: function () {
+                            window.open("https://wildref.us/funds.html", "_blank");
+                        }
+                    },
+                    {
+                        label: "🏦  Benefits For You",
+                        fn: function () {
+                            window.open("https://www.benefitsforyou.com/Landing", "_blank");
+                        }
+                    },
+                    {
+                        label: "💳  iSolved Payroll",
+                        fn: function () {
+                            window.open("https://www.myisolved.com/UserLogin.aspx", "_blank");
+                        }
+                    },
+                    {
+                        label: "🧾  Expense Report Creator",
+                        fn: function () {
+                            window.open("https://wildref.us/tools/expense-report.html", "_blank");
+                        }
+                    }
+            ] },
             {
-                label: "💵  401k Funds",
+                label: "🖨️  SMA Label Printer",
                 fn: function () {
-                    window.open("https://wildref.us/funds.html", "_blank");
-                }
-            },
-            {
-                label: "🏦  Benefits For You",
-                fn: function () {
-                    window.open("https://www.benefitsforyou.com/Landing", "_blank");
-                }
-            },
-            {
-                label: "💳  iSolved Payroll",
-                fn: function () {
-                    window.open("https://www.myisolved.com/UserLogin.aspx", "_blank");
-                }
-            },
-            {
-                label: "🧾  Expense Report Creator",
-                fn: function () {
-                    window.open("https://wildref.us/tools/expense-report.html", "_blank");
+                    window.open("https://wildref.us/tools/items/label-printer.html", "_blank");
                 }
             }
         ]);
@@ -3369,8 +3721,7 @@ window.smalinkActions = function () {
             "box-shadow:0 10px 40px rgba(0,0,0,.35);overflow:hidden");
 
         /* ============================================================
-           HELP  — loaded on demand from smalink-help.js
-           Only downloaded when the ? button is tapped.
+           HELP  — loaded on demand when the ? button is tapped.
         ============================================================ */
         function showHelp() {
             if (window.smalinkHelp) {
@@ -3392,12 +3743,12 @@ window.smalinkActions = function () {
                 if (window.smalinkHelp) {
                     window.smalinkHelp(makePanel, el, S, CFG);
                 } else {
-                    alert("Help file loaded but smalinkHelp() not found.");
+                    alert("Help loaded but could not start.");
                 }
             };
             s.onerror = function () {
                 lp.close();
-                alert("Could not load help file.\nCheck your connection and try again.");
+                alert("Could not load help.\nCheck your connection and try again.");
             };
             document.body.appendChild(s);
         }
@@ -3439,6 +3790,7 @@ window.smalinkActions = function () {
         var mBody = el("div",
             "overflow-y:auto;-webkit-overflow-scrolling:touch;flex:1;padding:10px 10px 4px");
 
+        var BARS = '<svg viewBox="0 0 24 16" width="22" height="15" style="vertical-align:-2px;margin-right:8px;flex:none" aria-hidden="true"><g fill="#1a1a2e"><rect x="0" width="2" height="16"/><rect x="3" width="1" height="16"/><rect x="5" width="2" height="16"/><rect x="8" width="1" height="16"/><rect x="10" width="3" height="16"/><rect x="14" width="1" height="16"/><rect x="16" width="2" height="16"/><rect x="19" width="1" height="16"/><rect x="21" width="3" height="16"/></g></svg>';
         function addSection(label, actionList) {
             if (!actionList.length) return;
 
@@ -3449,24 +3801,93 @@ window.smalinkActions = function () {
             }
 
             actionList.forEach(function (act) {
+                if (act.search) { mBody.appendChild(searchBox(act.search)); return; }
+                if (act.split) {
+                    var row = el("div", "display:flex;gap:8px");
+                    act.split.forEach(function (a) { var bb = menuBtn(a); bb.style.flex = "1 1 0"; bb.style.minWidth = "0"; bb.style.textAlign = "center"; bb.style.padding = "10px 6px"; row.appendChild(bb); });
+                    mBody.appendChild(row); return;
+                }
+                if (act.sub) { mBody.appendChild(subMenu(act)); return; }
+                mBody.appendChild(menuBtn(act));
+            });
+        }
+
+        /* one menu button (barcode icon for ▌║▌ labels) */
+        function menuBtn(act, inner) {
                 var b = el("button",
                     "display:block;width:100%;min-height:44px;margin:4px 0;" +
                     "padding:10px 12px;font-size:14px;font-weight:600;text-align:left;" +
                     "border:1.5px solid #dde;border-radius:10px;background:#f8f8fc;" +
                     "cursor:pointer;transition:background .12s;box-sizing:border-box");
-                b.textContent = act.label;
-                b.addEventListener("click", function () {
+                if (act.label.indexOf("▌║▌") === 0) {
+                    b.innerHTML = BARS;
+                    b.appendChild(document.createTextNode(act.label.replace(/^\S+\s*/, "")));
+                } else {
+                    b.textContent = act.label;
+                }
+                if (act.fn) b.addEventListener("click", function () {
                     menuOv.parentNode.removeChild(menuOv);
                     act.fn();
                 });
-                b.addEventListener("touchstart", function () {
-                    b.style.background = "#e8e8f8";
-                }, { passive: true });
-                b.addEventListener("touchend", function () {
-                    b.style.background = "#f8f8fc";
-                }, { passive: true });
-                mBody.appendChild(b);
+                b.addEventListener("touchstart", function () { b.style.background = "#e8e8f8"; }, { passive: true });
+                b.addEventListener("touchend", function () { b.style.background = b.__bg || "#f8f8fc"; }, { passive: true });
+                return b;
+        }
+
+        /* a button that opens its own short list under it (tap again closes) */
+        function subMenu(act) {
+            var wrap = el("div", "");
+            var b = menuBtn({ label: act.label });
+            b.style.display = "flex"; b.style.alignItems = "center";
+            var arrow = el("span", "margin-left:auto;font-size:13px;color:#667;transition:transform .15s");
+            arrow.textContent = "▶";
+            b.appendChild(arrow);
+            var box = el("div", "display:none;margin:-2px 0 6px 14px;padding-left:8px;border-left:3px solid #c5cbe8");
+            act.sub.forEach(function (a) { var sb = menuBtn(a); sb.style.minHeight = "40px"; sb.style.background = sb.__bg = "#fff"; box.appendChild(sb); });
+            b.addEventListener("click", function () {
+                var open = box.style.display === "none";
+                box.style.display = open ? "block" : "none";
+                arrow.style.transform = open ? "rotate(90deg)" : "";
+                b.style.background = b.__bg = open ? "#eef0fa" : "#f8f8fc";
+                if (open && box.scrollIntoView) setTimeout(function () { box.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, 30);
             });
+            wrap.appendChild(b); wrap.appendChild(box);
+            return wrap;
+        }
+
+        /* one search box + Part # / Customer / Order # / Invoice # buttons */
+        function searchBox(list) {
+            var box = el("div", "margin:4px 0 6px;padding:8px;border:1.5px solid #dde;border-radius:10px;background:#f8f8fc");
+            var inp = el("input", "display:block;width:100%;box-sizing:border-box;height:42px;padding:0 12px;" +
+                "font-size:16px;border:1.5px solid #b8bfd8;border-radius:8px;background:#fff;color:#1a1a2e;outline:none");
+            inp.type = "search"; inp.enterKeyHint = "search";
+            inp.setAttribute("autocapitalize", "characters"); inp.setAttribute("autocorrect", "off"); inp.spellcheck = false;
+            inp.placeholder = "Part #, customer, order #, invoice #";
+            var sel = (window.getSelection ? window.getSelection().toString() : "").trim();
+            if (sel && sel.length < 60) inp.value = sel;
+            var row = el("div", "display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px");
+            var names = ["🔍 Part #", "👤 Customer", "📦 Order #", "🧾 Invoice #"];
+            function go(i) {
+                var q = inp.value.trim();
+                // empty box (e.g. a blank tab where the box can't be typed in): the button asks with a popup
+                menuOv.parentNode.removeChild(menuOv);
+                list[i].fn(q);
+            }
+            names.forEach(function (n, i) {
+                if (!list[i]) return;
+                var b = el("button", "min-height:44px;padding:4px 2px;font-size:12px;font-weight:700;line-height:1.2;" +
+                    "border:1.5px solid #c5cbe8;border-radius:8px;background:#fff;color:#1a1a2e;cursor:pointer;" +
+                    "display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px");
+                var ic = el("span", "font-size:17px"); ic.textContent = n.split(" ")[0];
+                var tx = el("span", ""); tx.textContent = n.replace(/^\S+\s/, "");
+                b.appendChild(ic); b.appendChild(tx);
+                b.addEventListener("click", function () { go(i); });
+                row.appendChild(b);
+            });
+            inp.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); go(0); } });
+            inp.addEventListener("input", function () { inp.style.borderColor = "#b8bfd8"; });
+            box.appendChild(inp); box.appendChild(row);
+            return box;
         }
 
         if (pageActions.length) {
