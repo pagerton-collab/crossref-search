@@ -3309,6 +3309,42 @@ window.smalinkActions = function () {
             document.body.appendChild(s);
         }
 
+        /* 12/9: add SMAlink products / catalogs / specials to the Email Maker library (replaces the old newsletter queue) */
+        function emailLibraryHelp() {
+            var p = makePanel("📥  Add to Email Library"), pan = p.panel;
+            var body = el("div", S.scroll + ";padding:16px 14px;font-size:14px;line-height:1.5;color:#222");
+            function step(n, title, text) {
+                var r = el("div", "display:flex;gap:10px;margin-bottom:12px");
+                var b = el("div", "flex-shrink:0;width:26px;height:26px;border-radius:50%;background:#001e62;color:#fff;font-weight:800;font-size:13px;display:flex;align-items:center;justify-content:center");
+                b.textContent = n; r.appendChild(b);
+                var t = el("div", ""); var h = el("div", "font-weight:700;color:#001e62"); h.textContent = title; t.appendChild(h);
+                var d = el("div", "color:#555;font-size:13px"); d.textContent = text; t.appendChild(d); r.appendChild(t);
+                body.appendChild(r);
+            }
+            var intro = el("div", "margin-bottom:14px;color:#444");
+            intro.textContent = "Saves SMAlink items into the New Newsletter Creator's library, ready to pick for an email.";
+            body.appendChild(intro);
+            step("1", "A product", "Open the product's page on SMAlink, then tap Add from this page below.");
+            step("2", "Catalogs or specials", "Open the Documents page (or a catalog page) - it finds every PDF on the page.");
+            step("3", "Several parts at once", "Tap Add from this page on any SMAlink page and type the part numbers in the box.");
+            step("4", "Save", "Check the list it shows, then tap Save to Email library. They show up under Products, Catalogs or Specials.");
+            var go = el("button", "display:block;width:100%;min-height:50px;padding:12px;font-size:16px;font-weight:700;border:none;border-radius:12px;background:#001e62;color:#fff;cursor:pointer;margin-top:6px");
+            go.textContent = "📥  Add from this page";
+            go.addEventListener("click", function () {
+                p.close();
+                var sc = document.createElement("script"); sc.src = "https://wildref.us/tools/email-capture.js?" + Date.now();
+                sc.onerror = function () { alert("Could not load the Email Library tool - check the connection."); };
+                document.body.appendChild(sc);
+            });
+            body.appendChild(go);
+            pan.appendChild(body);
+            var foot = el("div", S.foot); var bCa = el("button", S.btnDanger); bCa.textContent = "Cancel";
+            bCa.addEventListener("click", p.close); foot.appendChild(bCa); pan.sealFooter(foot);
+        }
+        if (PAGE.isNewsletterProduct) {
+            pageActions.push({ label: "📥  Add to Email Library", hot: true, fn: emailLibraryHelp });
+        }
+
         if (PAGE.isLiterature) {
             pageActions.push(
                 { label: "📚  Literature Request", fn: literatureRequest }
