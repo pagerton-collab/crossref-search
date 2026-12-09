@@ -244,6 +244,44 @@ window.smalinkActions = function () {
             }
             var tooLong = mailUrl(body).length > 1900;
 
+            /* An .eml file marked X-Unsent opens in the Outlook app as a filled-in
+               email, whatever Windows has set for MAILTO, and at any length. */
+            function b64(t) {
+                var by = new TextEncoder().encode(t), o = "";
+                for (var i = 0; i < by.length; i++) o += String.fromCharCode(by[i]);
+                return btoa(o);
+            }
+            function subjHeader() {
+                var out = [], cur = "";
+                Array.from(subject.replace(/[\r\n]+/g, " ")).forEach(function (ch) {
+                    if (new TextEncoder().encode(cur + ch).length > 42) { out.push(cur); cur = ""; }
+                    cur += ch;
+                });
+                if (cur) out.push(cur);
+                return out.map(function (x) { return "=?UTF-8?B?" + b64(x) + "?="; }).join("\r\n ");
+            }
+            function saveEml() {
+                var html = '<html><body><div style="font-family:Calibri,Arial,sans-serif;font-size:11pt">' +
+                    body.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+                        .replace(/\r\n/g, "<br>\r\n") + "</div></body></html>";
+                var eml = "X-Unsent: 1\r\n" +
+                    (to ? "To: " + to.replace(/[\r\n]+/g, " ") + "\r\n" : "") +
+                    "Subject: " + subjHeader() + "\r\n" +
+                    "MIME-Version: 1.0\r\n" +
+                    "Content-Type: text/html; charset=utf-8\r\n" +
+                    "Content-Transfer-Encoding: base64\r\n\r\n" +
+                    b64(html).replace(/(.{76})/g, "$1\r\n") + "\r\n";
+                var url = URL.createObjectURL(new Blob([eml], { type: "message/rfc822" }));
+                var a = document.createElement("a");
+                a.href = url;
+                a.download = (subject.replace(/[^A-Za-z0-9 #_-]+/g, " ").replace(/\s+/g, " ")
+                    .trim().substring(0, 60) || "Email") + ".eml";
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+            }
+
             function watch(onNothing) {
                 var left = false;
                 function gone() { left = true; }
@@ -267,22 +305,18 @@ window.smalinkActions = function () {
                     b.addEventListener("click", function () { fn(b); });
                     box.appendChild(b);
                 }
-                /* long emails: copy the text first, then open an empty one */
-                function withText(go) {
-                    if (!tooLong) { go(body); return; }
-                    copyText(body, function () { go(""); },
-                        function () { alert("Copy didn't work. Use the text in the box."); });
-                }
-                big(tooLong ? "Copy text and open Outlook" : "Try Outlook again", function () {
-                    withText(function (b) {
-                        watch(function () {
-                            msg.textContent = "Outlook still didn't open. Use Outlook on the web.";
-                        });
-                        location.href = mailUrl(b);
-                    });
+                big("Open in the Outlook app", function () {
+                    saveEml();
+                    msg.textContent = "An email file was downloaded. Click it in your browser's downloads " +
+                        "(top right) and it opens in Outlook, filled in. If Windows asks, pick Outlook.";
                 });
-                big(tooLong ? "Copy text and open Outlook on the web" : "Open Outlook on the web", function () {
-                    withText(function (b) { window.open(webUrl(b), "_blank"); });
+                /* Outlook on the web can drop the text, so it is always copied too */
+                big("Outlook on the web (copies the text)", function () {
+                    copyText(body, function () {
+                        msg.textContent = "The text is copied. Click in the new email and press Ctrl+V. " +
+                            "If only your inbox opens, click New mail first" + (to ? " and send it to " + to : "") + ".";
+                        window.open(webUrl(""), "_blank");
+                    }, function () { alert("Copy didn't work. Use the text in the box."); });
                 });
                 big("Copy the email", function (b) {
                     copyText("To: " + to + "\r\nSubject: " + subject + "\r\n\r\n" + body, function () {
@@ -292,7 +326,7 @@ window.smalinkActions = function () {
                 });
                 if (showFix) {
                     var fix = el("div", "margin:4px 0 10px;padding:10px;background:#f5f5f8;border-radius:10px;font-size:13px");
-                    fix.textContent = "To fix it for good: Windows Settings > Apps > Default apps. " +
+                    fix.textContent = "To make it open by itself: Windows Settings > Apps > Default apps. " +
                         "Type MAILTO in the top box, click what it shows, pick Outlook, then Set default.";
                     box.appendChild(fix);
                 }
@@ -312,8 +346,7 @@ window.smalinkActions = function () {
             }
 
             if (tooLong) {
-                panel("This email is too long to fill in by itself. The text gets copied: " +
-                      "click in the new email and press Ctrl+V.", false);
+                panel("This is a long email. Pick how to open it:", false);
                 return;
             }
             watch(function () { panel("Did Outlook open? If not, pick one:", true); });
