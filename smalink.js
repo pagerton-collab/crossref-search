@@ -203,6 +203,7 @@ window.smalinkActions = function () {
            EMAIL COMPOSER
            iOS/Mac  → ms-outlook://  (opens Outlook directly)
            Android/other → mailto:   (opens default mail app)
+           Windows PC -> mailto: with a fallback box (composePC)
         ============================================================ */
         var isApple = /ipad|iphone|ipod|macintosh/i.test(navigator.userAgent) &&
                       !window.MSStream;
@@ -213,9 +214,110 @@ window.smalinkActions = function () {
             if (subject) p.push("subject=" + encodeURIComponent(subject));
             if (body)    p.push("body="    + encodeURIComponent(body));
             var qs = p.join("&");
+            if (/windows nt/i.test(navigator.userAgent)) {
+                composePC(to, subject, body);
+                return;
+            }
             location.href = isApple
                 ? "ms-outlook://compose?" + qs
                 : "mailto:?" + qs;
+        }
+
+        /* Windows PC: a mailto: link opens whatever Windows has set as the
+           email app. If that is the browser, nothing happens and there is no
+           error, so watch for the page losing focus and offer other ways.
+           Windows also drops mailto: links over about 2,000 characters. */
+        function composePC(to, subject, body) {
+            to = to || ""; subject = subject || "";
+            if (subject.length > 200) subject = subject.substring(0, 197) + "...";
+            body = String(body || "").replace(/\r?\n/g, "\r\n");
+            function enc(b) {
+                return "subject=" + encodeURIComponent(subject) +
+                       (b ? "&body=" + encodeURIComponent(b) : "");
+            }
+            function mailUrl(b) {
+                return "mailto:" + encodeURIComponent(to).replace(/%40/g, "@") + "?" + enc(b);
+            }
+            function webUrl(b) {
+                return "https://outlook.office.com/mail/deeplink/compose?" +
+                       (to ? "to=" + encodeURIComponent(to) + "&" : "") + enc(b);
+            }
+            var tooLong = mailUrl(body).length > 1900;
+
+            function watch(onNothing) {
+                var left = false;
+                function gone() { left = true; }
+                window.addEventListener("blur", gone);
+                setTimeout(function () {
+                    window.removeEventListener("blur", gone);
+                    if (!left) onNothing();
+                }, 3000);
+            }
+
+            function panel(why, showFix) {
+                var p = makePanel("Email");
+                var box = el("div", S.scroll + ";padding:14px;font-size:14px;line-height:1.5;color:#222");
+                var msg = el("div", "margin-bottom:10px;font-weight:600");
+                msg.textContent = why;
+                box.appendChild(msg);
+
+                function big(label, fn) {
+                    var b = el("button", S.btnPri + ";display:block;width:100%;margin:0 0 8px;min-height:42px");
+                    b.textContent = label;
+                    b.addEventListener("click", function () { fn(b); });
+                    box.appendChild(b);
+                }
+                /* long emails: copy the text first, then open an empty one */
+                function withText(go) {
+                    if (!tooLong) { go(body); return; }
+                    copyText(body, function () { go(""); },
+                        function () { alert("Copy didn't work. Use the text in the box."); });
+                }
+                big(tooLong ? "Copy text and open Outlook" : "Try Outlook again", function () {
+                    withText(function (b) {
+                        watch(function () {
+                            msg.textContent = "Outlook still didn't open. Use Outlook on the web.";
+                        });
+                        location.href = mailUrl(b);
+                    });
+                });
+                big(tooLong ? "Copy text and open Outlook on the web" : "Open Outlook on the web", function () {
+                    withText(function (b) { window.open(webUrl(b), "_blank"); });
+                });
+                big("Copy the email", function (b) {
+                    copyText("To: " + to + "\r\nSubject: " + subject + "\r\n\r\n" + body, function () {
+                        b.textContent = "Copied";
+                        setTimeout(function () { b.textContent = "Copy the email"; }, 2000);
+                    });
+                });
+                if (showFix) {
+                    var fix = el("div", "margin:4px 0 10px;padding:10px;background:#f5f5f8;border-radius:10px;font-size:13px");
+                    fix.textContent = "To fix it for good: Windows Settings > Apps > Default apps. " +
+                        "Type MAILTO in the top box, click what it shows, pick Outlook, then Set default.";
+                    box.appendChild(fix);
+                }
+                var ta = el("textarea", "width:100%;box-sizing:border-box;height:110px;font-size:12px;" +
+                    "border:1px solid #ccc;border-radius:8px;padding:8px;color:#222;background:#fff");
+                ta.readOnly = true;
+                ta.value = body;
+                box.appendChild(ta);
+                p.panel.appendChild(box);
+
+                var foot = el("div", S.foot);
+                var bX = el("button", S.btnDanger);
+                bX.textContent = "Close";
+                bX.addEventListener("click", p.close);
+                foot.appendChild(bX);
+                p.panel.sealFooter(foot);
+            }
+
+            if (tooLong) {
+                panel("This email is too long to fill in by itself. The text gets copied: " +
+                      "click in the new email and press Ctrl+V.", false);
+                return;
+            }
+            watch(function () { panel("Did Outlook open? If not, pick one:", true); });
+            location.href = mailUrl(body);
         }
 
         /* ============================================================
