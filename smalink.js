@@ -3376,6 +3376,48 @@ window.smalinkActions = function () {
           return String(s==null?"":s).replace(/\\/g,"\\\\").replace(/\r?\n/g,"\\n").replace(/;/g,"\\;").replace(/,/g,"\\,");
         }
         function clean(s){return String(s==null?"":s).replace(/\s+/g," ").trim();}
+        /* 12/9: same tidy rules as wildref.us/gcontacts - ALL CAPS / all-lowercase text to proper case (codes like
+           SMA, LLC, CO-OP, state codes and single letters stay), phones 205-555-1234 (+1 dropped, " x205" kept),
+           emails lowercase, standard Web Connect link + Google / Apple map links */
+        var KEEP_UP={SMA:1,LLC:1,LLP:1,PLLC:1,PC:1,USA:1,US:1,AL:1,MS:1,TN:1,GA:1,FL:1,LA:1,AR:1,KY:1,TX:1,MO:1,NC:1,SC:1,OK:1,
+          II:1,III:1,IV:1,JR:1,SR:1,TFC:1,CCA:1,MSU:1,AAL:1,DBA:1,ATV:1,UTV:1,"CO-OP":1,COOP:1,FFA:1,USDA:1,NAPA:1,TSC:1,IH:1,JD:1,UPS:1,UAP:1,CNH:1,AGCO:1,ATI:1,
+          PO:1,NE:1,NW:1,SE:1,SW:1};
+        var SMALLW={of:1,and:1,the:1,"for":1,at:1,"in":1,on:1,or:1,a:1,an:1,to:1,by:1,de:1};
+        function tcWord(w,first){
+          var U=w.toUpperCase(),K=U.replace(/[.,]/g,"");
+          if(KEEP_UP[K]||K.length===1)return U;
+          if(/\d/.test(w))return /^\d+(st|nd|rd|th)$/i.test(w)?w.toLowerCase():U;
+          if(!/[AEIOUY]/i.test(w))return U;
+          var l=w.toLowerCase();
+          if(!first&&SMALLW[l])return l;
+          var t=l.charAt(0).toUpperCase()+l.slice(1);
+          return t.replace(/^Mc([a-z])/,function(m,c){return "Mc"+c.toUpperCase();}).replace(/^O'([a-z])/,function(m,c){return "O'"+c.toUpperCase();});
+        }
+        function properCase(s){
+          var v=clean(s);
+          if(!/[a-z]/i.test(v)||v.indexOf("@")>-1)return v;
+          if(v!==v.toUpperCase()&&v!==v.toLowerCase())return v;
+          var i=0;
+          function one(w,first){
+            return w.indexOf("'")>-1&&!/^o'/i.test(w)?w.split("'").map(function(x,k){return k?x.toLowerCase():tcWord(x,first);}).join("'"):tcWord(w,first);
+          }
+          return v.replace(/[A-Za-z0-9'.-]+/g,function(w){
+            var first=i++===0;
+            if(KEEP_UP[w.toUpperCase().replace(/[.,]/g,"")])return w.toUpperCase();
+            return w.split("-").map(function(x,k){return x?one(x,first&&!k):x;}).join("-");
+          });
+        }
+        function fixPhone(v){
+          var s=clean(v),m=/^(.*?)\s*(?:x|ext\.?|extension)\s*(\d+)$/i.exec(s),main=m?m[1]:s,ext=m?m[2]:"";
+          var d=main.replace(/\D/g,"");
+          if(d.length===11&&d.charAt(0)==="1")d=d.slice(1);
+          if(d.length!==10)return s;
+          return d.slice(0,3)+"-"+d.slice(3,6)+"-"+d.slice(6)+(ext?" x"+ext:"");
+        }
+        function tidyAddr(a){
+          if(!a)return a;
+          return {street:properCase(a.street),city:properCase(a.city),state:clean(a.state).toUpperCase(),zip:clean(a.zip),country:a.country};
+        }
 
         function buildVcard(d){
           var L=[];
@@ -3399,9 +3441,19 @@ window.smalinkActions = function () {
             clean(d.phys.zip).slice(0,5)===clean(d.mail.zip).slice(0,5);
           if(!same)adr("POSTAL",d.mail);
           var n=1;
+          /* the contact layout (12/9): Web Connect link as Home Page, then Google Map and Apple Map */
           if(d.pageUrl){
             L.push("item"+n+".URL:"+d.pageUrl);
-            L.push("item"+n+".X-ABLabel:SMA Web Connect");
+            L.push("item"+n+".X-ABLabel:_$!<HomePage>!$_");
+            n++;
+          }
+          var ma=d.phys&&[d.phys.street,d.phys.city,d.phys.state,d.phys.zip].filter(Boolean).join(", ");
+          if(ma){
+            L.push("item"+n+".URL:https://www.google.com/maps?z=11&t=k&q="+encodeURIComponent(ma));
+            L.push("item"+n+".X-ABLabel:Map");
+            n++;
+            L.push("item"+n+".URL:https://maps.apple.com/?z=19&q="+encodeURIComponent(ma)+"&t=h");
+            L.push("item"+n+".X-ABLabel:Apple Map");
             n++;
           }
           if(d.website){
@@ -3411,6 +3463,7 @@ window.smalinkActions = function () {
           }
           var acct=d.shipId||d.custId;
           if(acct)L.push("NOTE:"+esc("Account # "+acct));
+          L.push("CATEGORIES:Customers");
           L.push("END:VCARD");
           return L.join("\r\n")+"\r\n";
         }
@@ -3575,7 +3628,14 @@ window.smalinkActions = function () {
               phys:ap.phys,mail:null
             };
           }
-          data.pageUrl=u.href;
+          /* 12/9: the standard Web Connect link for the account (company 100), tidy names, phones, emails, address */
+          var acctN=data.shipId||data.custId;
+          data.pageUrl=acctN?"https://wc.smalink.net/common/customers/ShipToDetails.aspx?ShipToId="+acctN+"&companyid=100":u.href;
+          if(isShip){data.company=properCase(data.org);data.org=data.company;}
+          else data.company=properCase(data.company);
+          data.phone=fixPhone(data.phone);data.fax=fixPhone(data.fax);
+          data.email=clean(data.email).toLowerCase();
+          data.phys=tidyAddr(data.phys);data.mail=tidyAddr(data.mail);
           if(/^https?:\/\/$/i.test(data.website))data.website="";
           if(data.website&&!/^https?:\/\//i.test(data.website))data.website="http://"+data.website;
           return data;
@@ -3602,7 +3662,8 @@ window.smalinkActions = function () {
           row("Physical address",pa);
           if(ma&&ma.replace(/\s+/g,"").toUpperCase()!==pa.replace(/\s+/g,"").toUpperCase())row("Mailing address",ma);
           row("Website",data.website);
-          row("Found on",data.pageUrl);
+          row("Web Connect link",data.pageUrl);
+          row("Also added","Google Map and Apple Map links, \"Account #\" in notes");
           if(isShip){row("Ship To #",data.shipId);row("Customer",data.parent);}
           else row("SMA account",data.custId+(data.rep?"  \u2022  Rep: "+data.rep:""));
           if(!pa&&!ma){
