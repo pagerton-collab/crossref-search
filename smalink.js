@@ -3315,13 +3315,6 @@ window.smalinkActions = function () {
             );
         }
 
-        if (PAGE.isNewsletterProduct) {
-            pageActions.push(
-                { label: "📰  Create Newsletter", fn: function () {
-                    window.open("https://wildref.us/email-manager.html", "_blank");
-                }}
-            );
-        }
 
         if (PAGE.isRemote) {
             pageActions.push(
@@ -3731,6 +3724,7 @@ window.smalinkActions = function () {
                     location.href = "https://wc.smalink.net/common/remoteorders/manageremoteorders.aspx";
                 }
             },
+            { label: "📰  New Newsletter Creator", hot: true, fn: function () { window.open("https://wildref.us/email-manager.html", "_blank"); } },
             { label: "▌║▌  Order Scanner", sub: [
                     {
                         label: "▌║▌  Offline Order Scanner",
@@ -4001,6 +3995,11 @@ window.smalinkActions = function () {
                     b.appendChild(document.createTextNode(act.label.replace(/^\S+\s*/, "")));
                 } else {
                     b.textContent = act.label;
+                }
+                if (act.hot) {   // 12/9 new item: yellow with a red NEW tag
+                    b.style.background = b.__bg = "#fff4c2"; b.style.borderColor = "#f0b400"; b.style.color = "#001e62";
+                    var nw = el("span", "float:right;margin-left:8px;background:#d7262e;color:#fff;font-size:11px;font-weight:800;letter-spacing:.5px;padding:2px 7px;border-radius:999px;line-height:16px");
+                    nw.textContent = "NEW"; b.appendChild(nw);
                 }
                 if (act.fn) b.addEventListener("click", function () {
                     menuOv.parentNode.removeChild(menuOv);
