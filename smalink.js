@@ -3318,26 +3318,7 @@ window.smalinkActions = function () {
         if (PAGE.isNewsletterProduct) {
             pageActions.push(
                 { label: "📰  Create Newsletter", fn: function () {
-                    var u = location.href.toLowerCase();
-                    var onValidPage = u.indexOf("smalink.com/documents")      > -1 ||
-                                     u.indexOf("smalink.com/m/catalogs/7")   > -1;
-                    if (!onValidPage) {
-                        wrongPage(
-                            "Create Newsletter",
-                            "The newsletter builder needs the full catalog to work properly.",
-                            "Please navigate to the Documents page or the catalog page first, then tap Create Newsletter again.",
-                            "https://www.smalink.com/Documents",
-                            "Go to Documents Page"
-                        );
-                        return;
-                    }
-                    loadScript("https://wildref.us/tools/newsletter.js", function () {
-                        if (window.newsletterBuilder) window.newsletterBuilder();
-                        else alert("The newsletter tool loaded but could not start.");
-                    });
-                }},
-                { label: "📋  Add Products to Newsletter Queue", fn: function () {
-                    loadScript("https://wildref.us/tools/newsletter_products.js");
+                    window.open("https://wildref.us/email-manager.html", "_blank");
                 }}
             );
         }
