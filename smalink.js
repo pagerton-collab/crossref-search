@@ -5,6 +5,14 @@
 window.smalinkActions = function () {
     try {
 
+        /* 12/9: opened from the Email Manager (#emparts= part numbers, #emlib = a product link) - go straight to the Email Library tool */
+        if (/(^|\.)smalink\.com$/i.test(location.hostname) && /#(emparts=|emlib\b)/.test(location.hash || "")) {
+            if (/#emlib\b/.test(location.hash)) { try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {} }
+            var __ec = document.createElement("script"); __ec.src = "https://wildref.us/tools/email-capture.js?" + Date.now();
+            (document.body || document.head).appendChild(__ec);
+            return;
+        }
+
         /* ── Ensure mobile viewport is set (some SMA pages omit this) ── */
         (function () {
             var vm = document.querySelector("meta[name=viewport]");
